@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pathik - Premium Ride</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        :root { --primary: #FFC107; --dark: #121212; --accent: #276ef1; }
+        * { box-sizing: border-box; font-family: 'Poppins', sans-serif; margin: 0; padding: 0; }
+        body { background: #000; color: white; overflow: hidden; height: 100vh; }
+
+        /* Background Design */
+        .app-bg { position: fixed; inset: 0; background: linear-gradient(180deg, #1a1a1a 0%, #000 100%); z-index: -1; }
+        .map-preview { height: 55vh; width: 100%; background: url('https://miro.medium.com/v2/resize:fit:1400/1*qV3qS_S5V9zR-mF3mN6S4A.jpeg'); background-size: cover; position: relative; }
+        .map-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.3); }
+
+        /* Container */
+        .container { position: relative; height: 100vh; display: flex; flex-direction: column; }
+
+        /* Search Bar Glass UI */
+        .search-section { padding: 20px; position: absolute; top: 40px; width: 100%; z-index: 10; }
+        .glass-card { background: rgba(255, 255, 255, 0.1); backdrop-filter: blur(15px); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 15px; }
+        .input-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .input-row i { color: var(--primary); font-size: 14px; }
+        .input-row input { background: transparent; border: none; color: white; width: 100%; font-size: 16px; outline: none; }
+
+        /* Bottom Sheet - Vehicle Selection */
+        .bottom-sheet { background: #fff; color: #000; border-radius: 30px 30px 0 0; padding: 25px; flex-grow: 1; position: absolute; bottom: 0; width: 100%; box-shadow: 0 -10px 30px rgba(0,0,0,0.5); transition: 0.4s cubic-bezier(0.1, 0.7, 0.6, 1); }
+        .drag-line { width: 50px; height: 5px; background: #ddd; border-radius: 10px; margin: 0 auto 20px; }
+        
+        .vehicle-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 20px; }
+        .v-item { text-align: center; padding: 10px; border-radius: 15px; border: 2px solid transparent; transition: 0.3s; }
+        .v-item.active { border-color: var(--primary); background: #fff9e6; }
+        .v-item img { width: 45px; margin-bottom: 5px; }
+        .v-item p { font-size: 12px; font-weight: bold; }
+        .v-item span { font-size: 10px; color: #777; }
+
+        /* Action Button */
+        .btn-go { background: var(--dark); color: white; width: 100%; padding: 18px; border-radius: 15px; border: none; font-size: 18px; font-weight: bold; margin-top: 25px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .btn-go span { background: var(--primary); color: black; padding: 5px 12px; border-radius: 8px; font-size: 14px; }
+
+        /* Screens */
+        .full-page { position: fixed; inset: 0; background: white; color: black; z-index: 1000; display: none; overflow-y: auto; padding-bottom: 80px; }
+        .header { padding: 20px; background: var(--dark); color: white; display: flex; align-items: center; gap: 15px; }
+
+        /* Driver UI */
+        .driver-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; padding: 20px; }
+        .stat-box { background: #f8f8f8; padding: 20px; border-radius: 20px; text-align: center; border-bottom: 4px solid var(--primary); }
+        
+        /* Ride Alert Animation */
+        .alert-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 20px; }
+        .alert-card { background: white; width: 100%; border-radius: 25px; padding: 25px; text-align: center; animation: pop 0.4s; }
+        @keyframes pop { from { transform: scale(0.5); } to { transform: scale(1); } }
+
+        /* Footer Nav */
+        .navbar { position: fixed; bottom: 0; width: 100%; background: white; border-top: 1px solid #eee; display: flex; height: 70px; z-index: 900; }
+        .nav-link { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #999; font-size: 12px; }
+        .nav-link.active { color: var(--dark); font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="app-bg"></div>
+
+<div class="container" id="main-ui">
+    <div class="map-preview">
+        <div class="map-overlay"></div>
+        <div class="search-section">
+            <div class="glass-card">
+                <div class="input-row">
+                    <i class="fa fa-location-arrow"></i>
+                    <input type="text" id="p-loc" placeholder="কোথায় থেকে?">
+                </div>
+                <hr style="opacity: 0.1; margin: 10px 0;">
+                <div class="input-row">
+                    <i class="fa fa-map-marker-alt"></i>
+                    <input type="text" id="d-loc" placeholder="কোথায় যাবেন?" oninput="liveFare()">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="bottom-sheet">
+        <div class="drag-line"></div>
+        <h2 style="font-size: 20px;">গাড়ি পছন্দ করুন</h2>
+        <div class="vehicle-grid">
+            <div class="v-item active" onclick="setV('Bike', 10, this)">
+                <img src="https://cdn-icons-png.flaticon.com/512/3198/3198336.png">
+                <p>Bike</p><span id="f-Bike">৳০</span>
+            </div>
+            <div class="v-item" onclick="setV('Toto', 15, this)">
+                <img src="https://cdn-icons-png.flaticon.com/512/1048/1048314.png">
+                <p>Toto</p><span id="f-Toto">৳০</span>
+            </div>
+            <div class="v-item" onclick="setV('Auto', 20, this)">
+                <img src="https://cdn-icons-png.flaticon.com/512/2554/2554930.png">
+                <p>Auto</p><span id="f-Auto">৳০</span>
+            </div>
+            <div class="v-item" onclick="setV('Car', 35, this)">
+                <img src="https://cdn-icons-png.flaticon.com/512/741/741407.png">
+                <p>Car</p><span id="f-Car">৳০</span>
+            </div>
+        </div>
+        
+        <button class="btn-go" onclick="requestRide()">
+            Confirm Pathik Ride <span id="total-price">৳০</span>
+        </button>
+    </div>
+</div>
+
+<div id="page-driver" class="full-page">
+    <div class="header"><i class="fa fa-chevron-left" onclick="hidePage()"></i> <h2>Partner Dashboard</h2></div>
+    <div id="d-login-section" style="padding: 20px;">
+        <input type="number" id="d-phone" placeholder="Phone Number" style="width:100%; padding:15px; margin-bottom:10px; border-radius:10px; border:1px solid #ddd;">
+        <button class="btn-go" style="background:var(--primary); color:black;" onclick="dLogin()">Login as Partner</button>
+    </div>
+    <div id="d-main-section" class="hidden">
+        <div class="driver-stats">
+            <div class="stat-box"><h3>৳ <span id="d-wallet">0</span></h3><p>আয়</p></div>
+            <div class="stat-box"><h3><span id="d-count">0</span></h3><p>রাইড</p></div>
+        </div>
+        <div style="padding:20px;">
+            <div id="trial-alert" style="background:#fff3cd; padding:15px; border-radius:15px; font-size:13px;">
+                🔔 ট্রায়াল এক্টিভেট করতে অ্যাডমিনকে পেমেন্ট করুন।
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="page-admin" class="full-page">
+    <div class="header"><h2>Admin Center</h2></div>
+    <div id="adm-login" style="padding: 20px;">
+        <input type="password" id="adm-pin" placeholder="Master Pin" style="width:100%; padding:15px; margin-bottom:10px; border-radius:10px; border:1px solid #ddd;">
+        <button class="btn-go" onclick="adminAuth()">Login</button>
+    </div>
+    <div id="adm-list" style="padding: 20px;"></div>
+</div>
+
+<div class="navbar">
+    <div class="nav-link active" onclick="hidePage()"><i class="fa fa-home"></i> Home</div>
+    <div class="nav-link" onclick="showPage('driver')"><i class="fa fa-steering-wheel"></i> Driver</div>
+    <div class="nav-link" onclick="showPage('admin')"><i class="fa fa-user-shield"></i> Admin</div>
+</div>
+
+<div class="alert-modal" id="ride-modal">
+    <div class="alert-card">
+        <h2 style="color:var(--primary)">New Ride Request!</h2>
+        <p style="margin: 15px 0;">পিকআপ: <b id="a-p">...</b><br>গন্তব্য: <b id="a-d">...</b></p>
+        <h1 id="a-f" style="margin-bottom:20px;">৳ 0</h1>
+        <button class="btn-go" style="background:green;" onclick="accept()">Accept Ride</button>
+        <button class="btn-go" style="background:red;" onclick="closeM()">Decline</button>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyAsm8u_mH_rX0hQ7L6lS2l_N3u7Z9j9f0",
+        databaseURL: "https://public-service-11054-default-rtdb.firebaseio.com",
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let selType = 'Bike'; let selRate = 10;
+    let myPhone = localStorage.getItem('p_phone');
+    let currentRide = null;
+
+    function setV(t, r, el) {
+        selType = t; selRate = r;
+        document.querySelectorAll('.v-item').forEach(v => v.classList.remove('active'));
+        el.classList.add('active');
+        liveFare();
+    }
+
+    function liveFare() {
+        const d = document.getElementById('d-loc').value;
+        let fare = d.length > 0 ? (d.length * 2 * selRate) : 0;
+        document.getElementById('f-'+selType).innerText = "৳"+fare;
+        document.getElementById('total-price').innerText = "৳"+fare;
+    }
+
+    function requestRide() {
+        const p = document.getElementById('p-loc').value;
+        const d = document.getElementById('d-loc').value;
+        if(!p || !d) return alert("গন্তব্য লিখুন");
+        const rid = Date.now();
+        db.ref('rides/' + rid).set({
+            rid, pickup: p, drop: d, type: selType, price: document.getElementById('total-price').innerText, status: 'searching'
+        });
+        alert("ড্রাইভার খোঁজা হচ্ছে...");
+    }
+
+    function showPage(id) { document.getElementById('page-'+id).style.display = 'block'; }
+    function hidePage() { document.querySelectorAll('.full-page').forEach(p => p.style.display = 'none'); }
+
+    function dLogin() {
+        const ph = document.getElementById('d-phone').value;
+        if(ph.length < 10) return;
+        localStorage.setItem('p_phone', ph);
+        myPhone = ph;
+        loadD();
+    }
+
+    function loadD() {
+        document.getElementById('d-login-section').classList.add('hidden');
+        document.getElementById('d-main-section').classList.remove('hidden');
+        db.ref('drivers/' + myPhone).on('value', s => {
+            if(!s.exists()) db.ref('drivers/' + myPhone).set({phone:myPhone, wallet:0, count:0, status:'trial', type:selType});
+            const d = s.val();
+            document.getElementById('d-wallet').innerText = d.wallet;
+            document.getElementById('d-count').innerText = d.count;
+            if(d.status === 'active') document.getElementById('trial-alert').style.display = 'none';
+            listen(d.type);
+        });
+    }
+
+    function listen(type) {
+        db.ref('rides').on('child_added', s => {
+            const r = s.val();
+            if(r.status === 'searching' && r.type === type) {
+                currentRide = r.rid;
+                document.getElementById('a-p').innerText = r.pickup;
+                document.getElementById('a-d').innerText = r.drop;
+                document.getElementById('a-f').innerText = r.price;
+                document.getElementById('ride-modal').style.display = 'flex';
+            }
+        });
+    }
+
+    function accept() {
+        db.ref('rides/' + currentRide).update({status:'accepted', driver:myPhone});
+        db.ref('drivers/' + myPhone).transaction(d => {
+            if(d) { d.wallet += 100; d.count += 1; }
+            return d;
+        });
+        closeM();
+    }
+
+    function closeM() { document.getElementById('ride-modal').style.display = 'none'; }
+
+    function adminAuth() {
+        if(document.getElementById('adm-pin').value === '787648255') {
+            document.getElementById('adm-login').classList.add('hidden');
+            db.ref('drivers').on('value', s => {
+                let h = "";
+                s.forEach(c => {
+                    let d = c.val();
+                    h += `<div style="border-bottom:1px solid #eee; padding:10px;">
+                        ${d.phone} - ${d.status} <br>
+                        <button onclick="db.ref('drivers/${d.phone}').update({status:'active'})">Activate</button>
+                    </div>`;
+                });
+                document.getElementById('adm-list').innerHTML = h;
+            });
+        }
+    }
+
+    if(myPhone) loadD();
+</script>
+</body>
+</html>
